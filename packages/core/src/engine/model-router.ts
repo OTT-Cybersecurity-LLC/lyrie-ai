@@ -136,6 +136,9 @@ import { AnthropicProvider } from "./providers/anthropic";
 import { OpenAIProvider } from "./providers/openai";
 import { GoogleProvider } from "./providers/google";
 import { XAIProvider } from "./providers/xai";
+import { DeepSeekProvider, DEEPSEEK_MODELS } from "./providers/deepseek";
+import { OpenRouterProvider } from "./providers/openrouter";
+import type { LyrieConfig } from "../config";
 
 export interface RouterConfig {
   anthropicApiKey?: string;
@@ -143,7 +146,54 @@ export interface RouterConfig {
   googleApiKey?: string;
   xaiApiKey?: string;
   minimaxApiKey?: string;
+  deepseekApiKey?: string;
+  openrouterApiKey?: string;
+  openaiBaseUrl?: string;
+  deepseekBaseUrl?: string;
+  openrouterBaseUrl?: string;
+  /** Explicit provider selection (e.g. "openai-compatible", "deepseek", "openrouter"). */
+  provider?: string;
+  /** Generic API key (LYRIE_API_KEY) for custom/selected providers. */
+  apiKey?: string;
+  /** Custom endpoint base URL (LYRIE_BASE_URL). */
+  baseUrl?: string;
+  /** Explicit model ID override (LYRIE_MODEL). */
+  model?: string;
   preferLocal?: boolean;
+}
+
+export function routerConfigFromLyrieConfig(config: LyrieConfig): RouterConfig {
+  return {
+    anthropicApiKey: config.anthropicApiKey,
+    openaiApiKey: config.openaiApiKey,
+    googleApiKey: config.googleApiKey,
+    xaiApiKey: config.xaiApiKey,
+    minimaxApiKey: config.minimaxApiKey,
+    deepseekApiKey: config.deepseekApiKey,
+    openrouterApiKey: config.openrouterApiKey,
+    openaiBaseUrl: config.openaiBaseUrl,
+    deepseekBaseUrl: config.deepseekBaseUrl,
+    openrouterBaseUrl: config.openrouterBaseUrl,
+    provider: config.provider,
+    apiKey: config.apiKey,
+    baseUrl: config.baseUrl,
+    model: config.model,
+    preferLocal: config.preferLocal,
+  };
+}
+
+function isLocalBaseUrl(url?: string): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "::1"
+    );
+  } catch {
+    return false;
+  }
 }
 
 export class ModelRouter {
@@ -154,27 +204,114 @@ export class ModelRouter {
 
   async initialize(config?: RouterConfig): Promise<void> {
     this.models = [...DEFAULT_MODELS];
-    if (config) {
-      this.config = config;
-      this.preferLocal = config.preferLocal || false;
-    }
+    this.providers.clear();
+    this.config = config ? { ...config } : {};
+    this.preferLocal = this.config.preferLocal || false;
 
-    // Instantiate real providers with API keys
+    const explicitProvider = this.config.provider?.trim().toLowerCase();
+
+    // Instantiate real providers with API keys and optional custom base URLs
     if (this.config.anthropicApiKey) {
       this.providers.set("anthropic", new AnthropicProvider({ apiKey: this.config.anthropicApiKey }));
       console.log("   ✓ Anthropic provider connected");
     }
-    if (this.config.openaiApiKey) {
-      this.providers.set("openai", new OpenAIProvider({ apiKey: this.config.openaiApiKey }));
+
+    const openaiKey =
+      this.config.openaiApiKey || (explicitProvider === "openai" ? this.config.apiKey : undefined);
+    if (openaiKey) {
+      const openaiBaseUrl =
+        this.config.openaiBaseUrl || (explicitProvider === "openai" ? this.config.baseUrl : undefined);
+      this.providers.set(
+        "openai",
+        new OpenAIProvider({ apiKey: openaiKey, baseUrl: openaiBaseUrl })
+      );
       console.log("   ✓ OpenAI provider connected");
     }
+
     if (this.config.googleApiKey) {
       this.providers.set("google", new GoogleProvider({ apiKey: this.config.googleApiKey }));
       console.log("   ✓ Google provider connected");
     }
+
     if (this.config.xaiApiKey) {
       this.providers.set("xai", new XAIProvider({ apiKey: this.config.xaiApiKey }));
       console.log("   ✓ xAI provider connected");
+    }
+
+    const deepseekKey =
+      this.config.deepseekApiKey || (explicitProvider === "deepseek" ? this.config.apiKey : undefined);
+    if (deepseekKey) {
+      const deepseekBaseUrl =
+        this.config.deepseekBaseUrl || (explicitProvider === "deepseek" ? this.config.baseUrl : undefined);
+      this.providers.set(
+        "deepseek",
+        new DeepSeekProvider({ apiKey: deepseekKey, baseUrl: deepseekBaseUrl })
+      );
+      this.models.push({
+        id: DEEPSEEK_MODELS[0],
+        name: "DeepSeek V4 Pro",
+        provider: "deepseek",
+        taskType: "reasoning",
+        costPerMTokIn: 0.27,
+        costPerMTokOut: 1.1,
+        contextWindow: 1000000,
+        maxTokens: 8192,
+        isLocal: isLocalBaseUrl(deepseekBaseUrl),
+      });
+      console.log("   ✓ DeepSeek provider connected");
+    }
+
+    const openrouterKey =
+      this.config.openrouterApiKey || (explicitProvider === "openrouter" ? this.config.apiKey : undefined);
+    if (openrouterKey) {
+      const openrouterBaseUrl =
+        this.config.openrouterBaseUrl ||
+        (explicitProvider === "openrouter" ? this.config.baseUrl : undefined);
+      this.providers.set(
+        "openrouter",
+        new OpenRouterProvider({ apiKey: openrouterKey, baseUrl: openrouterBaseUrl })
+      );
+      this.models.push({
+        id: this.config.model || "openai/gpt-4o",
+        name: "OpenRouter",
+        provider: "openrouter",
+        taskType: "general",
+        costPerMTokIn: 0,
+        costPerMTokOut: 0,
+        contextWindow: 128000,
+        maxTokens: 8192,
+        isLocal: isLocalBaseUrl(openrouterBaseUrl),
+      });
+      console.log("   ✓ OpenRouter provider connected");
+    }
+
+    const wantsOpenAICompatible =
+      explicitProvider === "openai-compatible" ||
+      (!!this.config.baseUrl &&
+        !!this.config.apiKey &&
+        (!explicitProvider || explicitProvider === "hermes"));
+    if (wantsOpenAICompatible && (this.config.baseUrl || this.config.apiKey || this.config.openaiApiKey)) {
+      const compatKey = this.config.apiKey ?? this.config.openaiApiKey ?? "";
+      this.providers.set(
+        "openai-compatible",
+        new OpenAIProvider({
+          apiKey: compatKey,
+          baseUrl: this.config.baseUrl || this.config.openaiBaseUrl,
+        })
+      );
+      const customModelId = this.config.model || "gpt-5.4";
+      this.models.push({
+        id: customModelId,
+        name: `OpenAI-Compatible (${customModelId})`,
+        provider: "openai-compatible",
+        taskType: "general",
+        costPerMTokIn: 0,
+        costPerMTokOut: 0,
+        contextWindow: 128000,
+        maxTokens: 8192,
+        isLocal: isLocalBaseUrl(this.config.baseUrl || this.config.openaiBaseUrl),
+      });
+      console.log("   ✓ OpenAI-compatible provider connected");
     }
 
     console.log(`   → ${this.models.length} models configured`);
@@ -188,30 +325,49 @@ export class ModelRouter {
   async route(input: string): Promise<ModelInstance> {
     const taskType = this.classifyTask(input);
     const candidates = this.models.filter((m) => m.taskType === taskType);
-    
+
     // Prefer local if configured, otherwise use cloud
     const selected = this.preferLocal
       ? candidates.find((m) => m.isLocal) || candidates[0]
       : candidates.find((m) => !m.isLocal) || candidates[0];
 
-    // Find a real provider for the selected model
-    const provider = this.providers.get(selected.provider);
+    const explicitProviderName = this.config.provider?.trim().toLowerCase();
+    const explicitProvider = explicitProviderName
+      ? this.providers.get(explicitProviderName)
+      : undefined;
 
-    // If no provider for the selected model, fall back to first available provider
-    const fallbackProvider = provider || this.providers.values().next().value;
-    const fallbackModel = provider ? selected : this.models.find((m) => m.provider === this.providers.keys().next().value) || selected;
+    let actualProvider: any;
+    let baseModel: ModelConfig;
 
-    if (!fallbackProvider) {
+    if (explicitProvider && explicitProviderName) {
+      actualProvider = explicitProvider;
+      baseModel =
+        this.models.find((m) => m.provider === explicitProviderName && m.taskType === taskType) ||
+        this.models.find((m) => m.provider === explicitProviderName) || {
+          ...selected,
+          provider: explicitProviderName,
+        };
+    } else {
+      const provider = this.providers.get(selected.provider);
+      const firstEntry = this.providers.entries().next().value as [string, any] | undefined;
+      actualProvider = provider || firstEntry?.[1];
+      baseModel = provider
+        ? selected
+        : (firstEntry && this.models.find((m) => m.provider === firstEntry[0])) || selected;
+    }
+
+    const actualModel: ModelConfig = this.config.model
+      ? { ...baseModel, id: this.config.model, name: this.config.model }
+      : baseModel;
+
+    if (!actualProvider) {
       // No providers at all — return empty stub
       console.warn("[ModelRouter] No providers available! Returning empty response.");
       return {
-        config: selected,
+        config: actualModel,
         complete: async () => ({ content: "⚠️ No AI providers configured. Please set API keys in .env", toolCalls: [] }),
       };
     }
-
-    const actualModel = provider ? selected : fallbackModel;
-    const actualProvider = fallbackProvider;
 
     return {
       config: actualModel,
@@ -233,13 +389,43 @@ export class ModelRouter {
             return { content: result.content, toolCalls: result.toolCalls };
           }
 
-          if (actualModel.provider === "openai" || actualProvider instanceof OpenAIProvider) {
+          if (
+            actualModel.provider === "openai" ||
+            actualModel.provider === "openai-compatible" ||
+            actualProvider instanceof OpenAIProvider
+          ) {
             const openai = actualProvider as OpenAIProvider;
             const messages = [
               ...(prompt.system ? [{ role: "system", content: prompt.system }] : []),
               ...(prompt.messages || []),
             ];
             const result = await openai.complete(actualModel.id, messages, {
+              maxTokens: options?.maxTokens || actualModel.maxTokens,
+              temperature: 0.7,
+            });
+            return { content: result.content, toolCalls: result.toolCalls };
+          }
+
+          if (actualModel.provider === "deepseek" || actualProvider instanceof DeepSeekProvider) {
+            const deepseek = actualProvider as DeepSeekProvider;
+            const messages = [
+              ...(prompt.system ? [{ role: "system", content: prompt.system }] : []),
+              ...(prompt.messages || []),
+            ];
+            const result = await deepseek.complete(actualModel.id, messages, {
+              maxTokens: options?.maxTokens || actualModel.maxTokens,
+              temperature: 0.7,
+            });
+            return { content: result.content, toolCalls: result.toolCalls };
+          }
+
+          if (actualModel.provider === "openrouter" || actualProvider instanceof OpenRouterProvider) {
+            const openrouter = actualProvider as OpenRouterProvider;
+            const messages = [
+              ...(prompt.system ? [{ role: "system", content: prompt.system }] : []),
+              ...(prompt.messages || []),
+            ];
+            const result = await openrouter.complete(actualModel.id, messages, {
               maxTokens: options?.maxTokens || actualModel.maxTokens,
               temperature: 0.7,
             });

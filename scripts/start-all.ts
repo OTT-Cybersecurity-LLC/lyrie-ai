@@ -15,6 +15,7 @@ import {
   LyrieEngine,
   MemoryCore,
   ModelRouter,
+  routerConfigFromLyrieConfig,
   ShieldManager,
   getConfig,
   assertMinimalConfig,
@@ -62,19 +63,12 @@ async function main() {
   const memory = new MemoryCore();
   await memory.initialize();
 
-  // Phase 3: Model Router — with real API keys from .env
+  // Phase 3: Model Router — with real API keys and custom endpoint config from .env
   console.log("🔀 Phase 3/5 — Initializing Model Router...");
   const config = getConfig();
   assertMinimalConfig(config);
   const router = new ModelRouter();
-  await router.initialize({
-    anthropicApiKey: config.anthropicApiKey,
-    openaiApiKey: config.openaiApiKey,
-    googleApiKey: config.googleApiKey,
-    xaiApiKey: config.xaiApiKey,
-    minimaxApiKey: config.minimaxApiKey,
-    preferLocal: config.preferLocal,
-  });
+  await router.initialize(routerConfigFromLyrieConfig(config));
 
   // Phase 4: Engine
   console.log("⚡ Phase 4/5 — Initializing Agent Engine...");

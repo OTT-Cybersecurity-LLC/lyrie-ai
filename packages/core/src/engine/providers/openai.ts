@@ -6,8 +6,19 @@
  */
 
 export interface OpenAIConfig {
-  apiKey: string;
+  apiKey?: string;
   baseUrl?: string;
+}
+
+export function buildChatCompletionsUrl(baseUrl: string): string {
+  const trimmed = baseUrl.replace(/\/+$/, "");
+  if (trimmed.endsWith("/chat/completions")) {
+    return trimmed;
+  }
+  if (/\/v\d+$/.test(trimmed)) {
+    return `${trimmed}/chat/completions`;
+  }
+  return `${trimmed}/v1/chat/completions`;
 }
 
 export interface OpenAIResponse {
@@ -27,7 +38,7 @@ export class OpenAIProvider {
   private baseUrl: string;
 
   constructor(config: OpenAIConfig) {
-    this.apiKey = config.apiKey;
+    this.apiKey = config.apiKey ?? "";
     this.baseUrl = config.baseUrl || "https://api.openai.com";
   }
 
@@ -49,12 +60,16 @@ export class OpenAIProvider {
     if (options?.tools?.length) body.tools = options.tools;
     if (options?.temperature !== undefined) body.temperature = options.temperature;
 
-    const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (this.apiKey) {
+      headers.Authorization = `Bearer ${this.apiKey}`;
+    }
+
+    const response = await fetch(buildChatCompletionsUrl(this.baseUrl), {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
-      },
+      headers,
       body: JSON.stringify(body),
     });
 
