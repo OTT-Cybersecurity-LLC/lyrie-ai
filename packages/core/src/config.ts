@@ -11,14 +11,37 @@ import { z } from "zod";
 
 // ─── Schema ─────────────────────────────────────────────────────────────────
 
+const optionalNonEmptyString = () =>
+  z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.string().optional()
+  );
+
+const optionalUrl = () =>
+  z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.string().url().optional()
+  );
+
 const ConfigSchema = z.object({
   // AI Providers
-  anthropicApiKey: z.string().optional(),
-  openaiApiKey: z.string().optional(),
-  googleApiKey: z.string().optional(),
-  xaiApiKey: z.string().optional(),
-  minimaxApiKey: z.string().optional(),
-  minimaxGroupId: z.string().optional(),
+  anthropicApiKey: optionalNonEmptyString(),
+  openaiApiKey: optionalNonEmptyString(),
+  googleApiKey: optionalNonEmptyString(),
+  xaiApiKey: optionalNonEmptyString(),
+  minimaxApiKey: optionalNonEmptyString(),
+  minimaxGroupId: optionalNonEmptyString(),
+  deepseekApiKey: optionalNonEmptyString(),
+  openrouterApiKey: optionalNonEmptyString(),
+
+  // Optional custom provider endpoints
+  openaiBaseUrl: optionalUrl(),
+  deepseekBaseUrl: optionalUrl(),
+  openrouterBaseUrl: optionalUrl(),
+
+  // Generic OpenAI-compatible / explicit provider settings
+  apiKey: optionalNonEmptyString(),
+  baseUrl: optionalUrl(),
 
   // Local Models
   ollamaBaseUrl: z.string().url().default("http://localhost:11434"),
@@ -26,10 +49,10 @@ const ConfigSchema = z.object({
   hermesEndpoint: z.string().url().default("http://localhost:11434"),
 
   // ── Independence Layer (v1.0.0) ─────────────────────────────────────────
-  /** Primary provider id ("hermes" | "ollama" | "lmstudio" | "anthropic" | …). */
+  /** Primary provider id ("hermes" | "ollama" | "lmstudio" | "anthropic" | "openai-compatible" | …). */
   provider: z.string().default("hermes"),
   /** Primary model id (provider-specific). */
-  model: z.string().optional(),
+  model: optionalNonEmptyString(),
   /** Fallback provider if the primary fails. */
   fallbackProvider: z.string().default("ollama"),
   /** When true, refuse to call any non-local provider. Hard guard. */
@@ -66,14 +89,23 @@ function loadFromEnv(): LyrieConfig {
     xaiApiKey: process.env.XAI_API_KEY,
     minimaxApiKey: process.env.MINIMAX_API_KEY,
     minimaxGroupId: process.env.MINIMAX_GROUP_ID,
+    deepseekApiKey: process.env.DEEPSEEK_API_KEY,
+    openrouterApiKey: process.env.OPENROUTER_API_KEY,
+
+    openaiBaseUrl: process.env.OPENAI_BASE_URL,
+    deepseekBaseUrl: process.env.DEEPSEEK_BASE_URL,
+    openrouterBaseUrl: process.env.OPENROUTER_BASE_URL,
+
+    apiKey: process.env.LYRIE_API_KEY,
+    baseUrl: process.env.LYRIE_BASE_URL,
 
     ollamaBaseUrl: process.env.OLLAMA_BASE_URL,
     lmstudioBaseUrl: process.env.LMSTUDIO_BASE_URL,
     hermesEndpoint: process.env.HERMES_ENDPOINT,
 
-    provider: process.env.LYRIE_PROVIDER,
+    provider: process.env.LYRIE_PROVIDER || undefined,
     model: process.env.LYRIE_MODEL,
-    fallbackProvider: process.env.LYRIE_FALLBACK_PROVIDER,
+    fallbackProvider: process.env.LYRIE_FALLBACK_PROVIDER || undefined,
     requireLocalProvider: process.env.LYRIE_REQUIRE_LOCAL === "true",
     coordinatorMode: process.env.LYRIE_COORDINATOR_MODE === "true",
 
@@ -116,6 +148,15 @@ export function getConfiguredProviders(config: LyrieConfig): string[] {
   if (config.googleApiKey) providers.push("google");
   if (config.xaiApiKey) providers.push("xai");
   if (config.minimaxApiKey) providers.push("minimax");
+  if (config.deepseekApiKey) providers.push("deepseek");
+  if (config.openrouterApiKey) providers.push("openrouter");
+
+  if (
+    (config.provider === "openai-compatible" && (config.baseUrl || config.apiKey)) ||
+    (config.baseUrl && config.apiKey)
+  ) {
+    providers.push("openai-compatible");
+  }
 
   // Local is always available if Ollama is reachable (we just assume it is)
   if (config.preferLocal || config.mode === "local") {
@@ -148,7 +189,8 @@ export function assertMinimalConfig(config: LyrieConfig): void {
   if (providers.length === 0) {
     throw new Error(
       "No AI providers configured. Set at least one API key in .env:\n" +
-        "  ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_API_KEY, XAI_API_KEY, or MINIMAX_API_KEY\n" +
+        "  ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_API_KEY, XAI_API_KEY, MINIMAX_API_KEY, DEEPSEEK_API_KEY, or OPENROUTER_API_KEY\n" +
+        "  Or configure a custom OpenAI-compatible endpoint with LYRIE_PROVIDER=openai-compatible and LYRIE_BASE_URL.\n" +
         "  Or set LYRIE_PREFER_LOCAL=true to use Ollama."
     );
   }

@@ -21,7 +21,7 @@ export { LyrieEngine } from "./engine/lyrie-engine";
 export type { LyrieEngineConfig, Message, ParsedToolCall, ProcessResult } from "./engine/lyrie-engine";
 
 // Model Router
-export { ModelRouter } from "./engine/model-router";
+export { ModelRouter, routerConfigFromLyrieConfig } from "./engine/model-router";
 export type { ModelConfig, ModelInstance, TaskType, RouterConfig } from "./engine/model-router";
 
 // Shield
@@ -511,7 +511,7 @@ export type {
 
 import { LyrieEngine } from "./engine/lyrie-engine";
 import { MemoryCore } from "./memory/memory-core";
-import { ModelRouter } from "./engine/model-router";
+import { ModelRouter, routerConfigFromLyrieConfig } from "./engine/model-router";
 import { ShieldManager } from "./engine/shield-manager";
 import { ChannelGateway } from "./channels/gateway";
 import { getConfig, assertMinimalConfig } from "./config";
@@ -538,17 +538,10 @@ async function main() {
   const memory = new MemoryCore();
   await memory.initialize();
 
-  // Phase 3: Initialize Model Router with real API keys
+  // Phase 3: Initialize Model Router with real API keys and custom endpoint config
   console.log("🔀 Initializing Model Router...");
   const router = new ModelRouter();
-  await router.initialize({
-    anthropicApiKey: config.anthropicApiKey,
-    openaiApiKey: config.openaiApiKey,
-    googleApiKey: config.googleApiKey,
-    xaiApiKey: config.xaiApiKey,
-    minimaxApiKey: config.minimaxApiKey,
-    preferLocal: config.preferLocal,
-  });
+  await router.initialize(routerConfigFromLyrieConfig(config));
 
   // Phase 4: Initialize the Agent Engine
   console.log("⚡ Initializing Agent Engine...");

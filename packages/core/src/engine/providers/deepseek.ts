@@ -14,6 +14,8 @@
  * © OTT Cybersecurity LLC — https://lyrie.ai
  */
 
+import { buildChatCompletionsUrl } from "./openai";
+
 export interface DeepSeekConfig {
   apiKey: string;
   baseUrl?: string;
@@ -71,7 +73,7 @@ export class DeepSeekProvider {
     if (options?.temperature !== undefined) body.temperature = options.temperature;
     if (options?.thinking) body.enable_thinking = true;
 
-    const res = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+    const res = await fetch(buildChatCompletionsUrl(this.baseUrl), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
